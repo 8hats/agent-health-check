@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.codex-*.log
+.codex-*.md
+.codex-*/
+.claude-*.log
+.claude-*.md
+.claude-*/

@@ -1,0 +1,15 @@
+{
+  "version": "v1.1.2",
+  "pinned_version": "v1.1.2",
+  "gateway": {
+    "bind": "127.0.0.1",
+    "auth": true
+  },
+  "provider": "one",
+  "fallback_providers": [
+    "two"
+  ],
+  "memory": "local",
+  "proxy": true,
+  "spend_cap": 10
+}

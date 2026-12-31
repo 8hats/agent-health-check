@@ -1,0 +1,12 @@
+{
+  "version": "2026.11.1",
+  "success": true,
+  "timestamp": "2026-12-22",
+  "runtime_defaults": {
+    "reasoning_effort": "high",
+    "cache": true
+  },
+  "mtimes": {
+    "openclaw.json": 1797811200
+  }
+}

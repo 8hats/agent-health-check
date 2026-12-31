@@ -1,0 +1,22 @@
+{
+  "version": "2026.12.3",
+  "gateway": {
+    "bind": "0.0.0.0",
+    "auth": false
+  },
+  "backup_enabled": false,
+  "pinned_version": false,
+  "runtime_defaults": {
+    "reasoning_effort": "low",
+    "cache": false
+  },
+  "provider": "anthropic",
+  "fallback_providers": [],
+  "subscription": "oauth",
+  "memory": "hosted",
+  "connectors": [
+    "google_workspace"
+  ],
+  "proxy": false,
+  "spend_cap": 0
+}

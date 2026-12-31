@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-health-check"
+version = "0.1.0"
+description = "Offline read-only agent diagnostics"
+requires-python = ">=3.10"
+license = {file = "LICENSE"}
+dependencies = []
+readme = "README.md"
+
+[project.urls]
+Homepage = "https://github.com/8hats/agent-health-check"
+Repository = "https://github.com/8hats/agent-health-check"
+
+[project.scripts]
+agent-health-check = "agent_health_check.cli:main"
+
+[tool.setuptools]
+packages = ["agent_health_check", "agent_health_check.checks", "agent_health_check.demo"]
+package-dir = {"" = "src", "agent_health_check.demo" = "fixtures/broken_openclaw"}
+
+[tool.setuptools.package-data]
+"agent_health_check.demo" = ["*.json", "*.log", "*.jsonl", ".env"]

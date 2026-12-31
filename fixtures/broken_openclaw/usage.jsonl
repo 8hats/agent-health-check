@@ -1,0 +1,12 @@
+{"timestamp": "2026-12-30T10:00:00Z", "tool": "read_file", "model": "test", "cron": "test", "tokens": 500, "cost": 0.01, "cache_hit_rate": 0.9}
+{"timestamp": "2026-12-30T10:00:01Z", "tool": "read_file", "model": "test", "cron": "test", "tokens": 500, "cost": 0.01, "cache_hit_rate": 0.9}
+{"timestamp": "2026-12-30T10:00:02Z", "tool": "read_file", "model": "test", "cron": "test", "tokens": 500, "cost": 0.01, "cache_hit_rate": 0.9}
+{"timestamp": "2026-12-30T10:00:03Z", "tool": "read_file", "model": "test", "cron": "test", "tokens": 500, "cost": 0.01, "cache_hit_rate": 0.9}
+{"timestamp": "2026-12-30T10:00:04Z", "tool": "read_file", "model": "test", "cron": "test", "tokens": 500, "cost": 0.01, "cache_hit_rate": 0.9}
+{"timestamp": "2026-12-30T10:00:05Z", "tool": "read_file", "model": "test", "cron": "test", "tokens": 500, "cost": 0.01, "cache_hit_rate": 0.9}
+{"timestamp": "2026-12-30T10:00:06Z", "tool": "write_file", "model": "test", "cron": "test", "tokens": 500, "cost": 0.01, "cache_hit_rate": 0.2}
+{"timestamp": "2026-12-30T10:00:07Z", "tool": "write_file", "model": "test", "cron": "test", "tokens": 500, "cost": 0.01, "cache_hit_rate": 0.2}
+{"timestamp": "2026-12-30T10:00:08Z", "tool": "write_file", "model": "test", "cron": "test", "tokens": 500, "cost": 0.01, "cache_hit_rate": 0.2}
+{"timestamp": "2026-12-30T10:00:09Z", "tool": "write_file", "model": "test", "cron": "test", "tokens": 500, "cost": 0.01, "cache_hit_rate": 0.2}
+{"timestamp": "2026-12-30T10:00:10Z", "tool": "write_file", "model": "test", "cron": "test", "tokens": 500, "cost": 0.01, "cache_hit_rate": 0.2}
+{"timestamp": "2026-12-30T10:00:11Z", "tool": "write_file", "model": "test", "cron": "test", "tokens": 500, "cost": 0.01, "cache_hit_rate": 0.2}
