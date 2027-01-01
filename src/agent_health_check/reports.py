@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 
 from . import __version__
-from .model import DATE, ACTIONS, HARNESSES, STATUSES
+from .model import DATE, ACTIONS, FAILURES, HARNESSES, STATUSES
 
 CHANNELS = ("github", "show_hn", "clawhub", "hermes_marketplace", "mcp_directory",
             "reddit", "seo", "partner", "unknown")
@@ -65,6 +65,53 @@ def payload(e, results, channel):
         raise ValueError
     validate_share_payload(data)
     return data
+
+
+def severity(code):
+    return "FAIL" if code in FAILURES else "WARN"
+
+
+def checks_text(selected=None):
+    lines = []
+    for i, label in enumerate(LABELS, 1):
+        module = f"M{i}"
+        if selected and not selected.startswith(module + "_"):
+            continue
+        lines.append(f"{module}  {label}")
+        for code, action in ACTIONS.items():
+            if code.startswith(module + "_") and (not selected or selected == code):
+                lines.append(f"  {code}  {severity(code)}  {action}")
+    return "\n".join(lines)
+
+
+def diagnostic_report(e, data):
+    findings = [
+        dict(code=code, module=code.split("_", 1)[0], severity=severity(code), action=ACTIONS[code])
+        for code in data["finding_codes"]
+    ]
+    return dict(data, findings=findings, partial=e.partial, inventory_partial=e.inventory_partial)
+
+
+def sarif_report(data):
+    def level(code):
+        return "error" if severity(code) == "FAIL" else "warning"
+
+    rules = [
+        {"id": code, "shortDescription": {"text": action},
+         "defaultConfiguration": {"level": level(code)}}
+        for code, action in ACTIONS.items()
+    ]
+    driver = {"name": "agent-health-check", "semanticVersion": __version__, "rules": rules}
+    results = [
+        {"ruleId": code, "level": level(code), "message": {"text": ACTIONS[code]},
+         "locations": [{"physicalLocation": {"artifactLocation": {"uri": "profile"}}}]}
+        for code in data["finding_codes"]
+    ]
+    return {
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [{"tool": {"driver": driver}, "results": results}],
+    }
 
 
 def screen(e, data):
@@ -152,10 +199,10 @@ def _write_batch(directory, files, root):
         os.close(parent)
 
 
-def share(directory, data, root):
+def share(directory, data, root, *, preview=None):
     validate_share_payload(data)
     body = json.dumps(data, indent=2) + "\n"
     md = "```json\n" + body + "```\n"
-    print(body, md, sep="", end="", flush=True)
+    print(body, md, sep="", end="", file=preview, flush=True)
     _write_batch(directory, [("agent-health-share.json", body),
                             ("agent-health-share.md", md)], root)

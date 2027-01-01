@@ -51,6 +51,58 @@ def _strip_comment(line, require_space_before_hash):
     return line.rstrip()
 
 
+def _strip_json_comments_and_trailing_commas(text, tick):
+    """Mask comments and trailing commas without joining adjacent tokens."""
+    tick()
+    out = io.StringIO(text)
+    quoted = escaped = False
+    previous = None
+    comma = None
+    i = 0
+    while i < len(text):
+        tick()
+        ch = text[i]
+        if quoted:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                quoted = False
+        elif ch == "/" and text.startswith("//", i):
+            start = i
+            while i < len(text) and text[i] not in "\r\n":
+                tick()
+                i += 1
+            out.seek(start)
+            out.write(" " * (i - start))
+            continue
+        elif ch == "/" and text.startswith("/*", i):
+            start = i
+            i += 2
+            while not text.startswith("*/", i):
+                tick()
+                if i == len(text):
+                    raise ValueError("Unterminated JSON comment")
+                i += 1
+            i += 2
+            out.seek(start)
+            out.write(" " * (i - start))
+            continue
+        elif ch not in " \t\r\n":
+            if ch in "]}" and comma is not None:
+                out.seek(comma)
+                out.write(" ")
+            # Never repair empty elements such as [,] or [1,,].
+            comma = i if ch == "," and previous not in (None, "[", "{", ",") else None
+            quoted = ch == '"'
+            previous = ch
+        i += 1
+    if quoted:
+        raise ValueError("Unterminated JSON string")
+    return out.getvalue()
+
+
 def _strict_json_pairs(pairs):
     out = {}
     for k, v in pairs:
@@ -64,8 +116,16 @@ def _reject_json_constant(token):
     raise ValueError(f"Non-standard JSON constant: {token}")
 
 
+def _finite_float(token):
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError("Non-finite JSON number")
+    return value
+
+
 def _json_loads_strict(text):
-    return json.loads(text, object_pairs_hook=_strict_json_pairs, parse_constant=_reject_json_constant)
+    return json.loads(text, object_pairs_hook=_strict_json_pairs,
+                      parse_constant=_reject_json_constant, parse_float=_finite_float)
 
 
 def _check_depth(obj, depth, tick):
@@ -406,7 +466,7 @@ def collect(e, path, parent, info):
                 e.partial = True
             if path.suffix == ".jsonl":
                 try:
-                    row = json.loads(line)
+                    row = _json_loads_strict(line)
                 except (ValueError, RecursionError):
                     e.partial = True
                     continue
@@ -436,7 +496,8 @@ def collect(e, path, parent, info):
             e.docs[str(path)] = simple_config(text.split("---", 2)[1], e.tick, fmt="yaml")
     else:
         if path.suffix == ".json":
-            obj = json.loads(text)
+            obj = _json_loads_strict(_strip_json_comments_and_trailing_commas(text, e.tick))
+            e.tick()
         elif path.suffix == ".toml":
             obj = simple_config(text, e.tick, fmt="toml")
         else:

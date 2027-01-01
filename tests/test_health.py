@@ -15,9 +15,9 @@ from unittest.mock import patch
 from agent_health_check import sqlite_safe
 from agent_health_check.checks.m4_spend_cache import retry_storm, READ_ONLY
 from agent_health_check.cli import main
-from agent_health_check.model import ScanBounds, DAY
-from agent_health_check.reports import payload, share, validate_share_payload, private_report
-from agent_health_check.scan import scan
+from agent_health_check.model import ACTIONS, FAILURES, ScanBounds, DAY
+from agent_health_check.reports import LABELS, payload, share, validate_share_payload, private_report
+from agent_health_check.scan import _strip_json_comments_and_trailing_commas, scan
 
 FIX = Path(__file__).resolve().parents[1] / "fixtures"
 BROKEN = FIX / "broken_openclaw"
@@ -689,3 +689,138 @@ class Checks(unittest.TestCase):
         self.assertEqual(invoke("--path", self.root, "--share-redacted", alias)[0], 2)
         self.assertFalse((self.out / "agent-health-share.json").exists())
         self.assertEqual(existing.read_text(), "original")
+
+    def test_json_comments_and_trailing_commas(self):
+        url = 'https://example.org/中文/*literal*/"//,}\\'
+        (self.root / "openclaw.json").write_text(
+            '// header\r{"version":"2026.10.2", /* multi\nline */ "url":' + json.dumps(url) +
+            ', "gateway":{"auth":false,}, // end\n} // eof')
+        for name, field in (("cron.json", '"jobs":[{},]'),
+                            ("last_known_good.json", '"success":true,"timestamp":1'),
+                            ("skills/a/skill.json", '"permissions":["*",]'),
+                            ("skills/b/manifest.json", '"domains":["*", // domain\n]')):
+            self.put(name).write_text("/* header */ {" + field + ", /**/ }")
+        e, results = scan(self.root, now=NOW)
+        self.assertFalse(e.partial)
+        self.assertEqual(e.config["url"], url)
+        self.assertTrue(e.baseline)
+        self.assertEqual(len(e.docs), 5)
+        self.assertIn("M7_CUTOVER", results["M7"].codes)
+        self.assertCountEqual(results["M5"].codes, ["M5_AUTH_OFF", "M5_SKILL_SCOPE"])
+
+    def test_invalid_json_fails_closed(self):
+        for bad in ('{} /*', '{"a":"unfinished', '{"a":1,/*x*/"a":2,}', '{,}',
+                    '{"a":[,]}', '{"a":[1,,]}', '{"a":1/**/2}', '{"a":tr/**/ue}',
+                    '{"a":NaN,}', '{"a":Infinity,}', '{"a":-Infinity,}', "{'a':1}"):
+            with self.subTest(bad=bad):
+                (self.root / "openclaw.json").write_text("// comment\n" + bad)
+                e, _ = scan(self.root)
+                self.assertTrue(e.partial and e.inventory_partial)
+                self.assertNotIn("openclaw.json", e.docs)
+
+    def test_json_numeric_overflow(self):
+        self.profile()
+        (self.root / "cron.json").write_text('{"jobs":[{"next_run":1e999},]}')
+        e, _ = scan(self.root)
+        self.assertTrue(e.partial and e.inventory_partial)
+        self.assertNotIn("cron.json", e.docs)
+
+    def test_json_comment_budget(self):
+        for prefix in ("/*", "//", '"'):
+            with patch("agent_health_check.model.Evidence.tick", side_effect=[None]*10 + [TimeoutError]) as tick:
+                with self.assertRaises(TimeoutError):
+                    _strip_json_comments_and_trailing_commas(prefix + "x"*1000, tick)
+
+    def test_jsonl_stays_strict_and_preserves_inventory(self):
+        self.profile(backup_enabled=False)
+        for row in ('{"ts":1,}', '{"ts":1} // comment', '{"ts":1,"ts":2}', '{"ts":NaN}'):
+            (self.root / "usage.jsonl").write_text(row)
+            report = json.loads(invoke("--path", self.root, "--format", "json")[1])
+            self.assertIs(report["partial"], True)
+            self.assertIs(report["inventory_partial"], False)
+            self.assertIn("M1_NO_BACKUP", report["finding_codes"])
+
+    def test_machine_outputs_redact_and_keep_share_schema(self):
+        secret = "ghp_NEVER_EMIT"
+        self.profile(api_key=secret, gateway={"auth": False})
+        self.put(f"skills/{secret}/skill.json", domains=[secret])
+        (self.root / "events.log").write_text("undated " + secret)
+        for fmt in ("json", "sarif"):
+            with contextlib.redirect_stderr(io.StringIO()) as preview:
+                status, output = invoke("--path", self.root, "--format", fmt,
+                                        "--share-redacted", self.out if fmt == "json" else self.root)
+            self.assertEqual(status, 0 if fmt == "json" else 2)
+            json.loads(output)
+            for marker in (secret, str(self.root)):
+                self.assertNotIn(marker, output + preview.getvalue())
+        shared = json.loads((self.out / "agent-health-share.json").read_text())
+        self.assertTrue(validate_share_payload(shared))
+        self.assertNotIn("findings", shared)
+
+    def test_json_diagnostic_schema(self):
+        status, output = invoke("--demo", "--format", "json")
+        self.assertEqual(status, 0)
+        report = json.loads(output)
+        base = payload(*scan(BROKEN, now=NOW), "unknown")
+        self.assertEqual(report["tool_version"], "0.2.0")
+        self.assertEqual(report["harness_type"], "openclaw")
+        self.assertIs(report.pop("partial"), False)
+        self.assertIs(report.pop("inventory_partial"), False)
+        findings = report.pop("findings")
+        self.assertEqual(report, base)
+        self.assertEqual(findings, [
+            dict(code=c, module=c.split("_")[0], severity="FAIL" if c in FAILURES else "WARN",
+                 action=ACTIONS[c]) for c in base["finding_codes"]])
+
+    def test_sarif_rules_and_results(self):
+        status, output = invoke("--demo", "--format", "sarif")
+        self.assertEqual(status, 0)
+        doc = json.loads(output)
+        self.assertEqual(doc["version"], "2.1.0")
+        run, = doc["runs"]
+        driver = run["tool"]["driver"]
+        self.assertTrue(driver["name"])
+        self.assertCountEqual([r["id"] for r in driver["rules"]], ACTIONS.keys())
+        self.assertEqual([r["ruleId"] for r in run["results"]],
+                         payload(*scan(BROKEN, now=NOW), "unknown")["finding_codes"])
+        for result in run["results"]:
+            code = result["ruleId"]
+            self.assertEqual(result["level"], "error" if code in FAILURES else "warning")
+            self.assertEqual(result["message"]["text"], ACTIONS[code])
+            location, = result["locations"]
+            self.assertEqual(location["physicalLocation"]["artifactLocation"], {"uri": "profile"})
+
+    def test_exit_thresholds(self):
+        self.assertEqual(invoke("--demo"), invoke("--demo", "--format", "text"))
+        for fields, expected in (({}, [0, 0, 0]), ({"proxy": False}, [0, 0, 1]),
+                                 ({"auth": False}, [0, 1, 1])):
+            self.profile(**fields)
+            for fmt in ("text", "json", "sarif"):
+                self.assertEqual([invoke("--path", self.root, "--fail-on", policy, "--format", fmt)[0]
+                                  for policy in ("never", "fail", "warn")], expected)
+        self.assertEqual(invoke("--demo", "--fail-on", "fail", "--write-local", self.root)[0], 2)
+
+    def test_offline_check_catalog(self):
+        with patch("agent_health_check.cli.scan", side_effect=AssertionError):
+            status, catalog = invoke("--list-checks")
+            self.assertEqual(status, 0)
+            for i, label in enumerate(LABELS, 1):
+                self.assertIn(f"M{i}  {label}", catalog)
+            for code, action in ACTIONS.items():
+                self.assertIn(f"{code}  {'FAIL' if code in FAILURES else 'WARN'}  {action}", catalog)
+            code = "M5_PUBLIC_BIND_0000"
+            status, explanation = invoke("--explain", code)
+            self.assertEqual(status, 0)
+            self.assertIn(code, explanation)
+            self.assertIn("FAIL", explanation)
+            self.assertIn(ACTIONS[code], explanation)
+            self.assertNotIn("M5_AUTH_OFF", explanation)
+
+    def test_invalid_info_and_scan_arguments(self):
+        for args in (["--explain", "SECRET"], ["--demo", "--format", "SECRET"],
+                     ["--demo", "--fail-on", "SECRET"], ["--demo", "--list-checks"],
+                     ["--online-check", "--explain", "M5_PUBLIC_BIND_0000"]):
+            with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as exc:
+                main(args)
+            self.assertEqual(exc.exception.code, 2)
+            self.assertNotIn("SECRET", err.getvalue())

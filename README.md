@@ -24,7 +24,7 @@ which only prints a disabled notice.
 Each row summarizes **observed local evidence**. FAIL takes precedence over WARN.
 PASS describes the checks with positive evidence. UNKNOWN means evidence was
 missing, unsupported, unreadable or insufficient. An incomplete scan suppresses
-passes. Exit 0 means diagnostics completed, including findings or UNKNOWN.
+passes. By default a completed scan exits 0, including findings or UNKNOWN.
 Argument and report creation errors return 2.
 
 | Module | Evidence and interpretation |
@@ -40,6 +40,39 @@ Argument and report creation errors return 2.
 Findings are heuristics. Intentional writes may repeat. A local key or proxy
 setting alone cannot establish how a provider actually billed a request.
 
+## CI and multiple profiles
+
+```sh
+bin/agent-health-check --list-checks
+bin/agent-health-check --explain M5_PUBLIC_BIND_0000
+bin/agent-health-check --demo --format json
+bin/agent-health-check --path sanitized/openclaw --format sarif --fail-on fail > openclaw.sarif
+```
+
+Use `--list-checks` for all seven modules or `--explain CODE` for one finding's
+severity and recommended action. Both run offline without scanning a profile.
+
+| Scan option | Behavior |
+|---|---|
+| `--format text` | Default terminal summary and top three risks. |
+| `--format json` | One JSON object with schema and tool versions, advisory date, harness, source channel, module statuses, aggregate module counts, finding codes and all findings (code, module, severity, action), plus `partial` and `inventory_partial`. |
+| `--format sarif` | SARIF 2.1.0 with one rule per check code and one result per observed code. FAIL maps to error and WARN to warning. The fixed relative marker `profile` replaces local paths and does not identify a source line. |
+| `--fail-on never` | Default. Findings leave the exit code at 0. |
+| `--fail-on fail` | Exit 1 if any module fails. |
+| `--fail-on warn` | Exit 1 if any module fails or warns. |
+
+UNKNOWN alone never triggers exit 1. To require complete evidence, inspect JSON
+for `partial` and UNKNOWN statuses. `inventory_partial` also indicates unreliable
+file inventory. An empty SARIF result list alone cannot establish scan completeness.
+Machine formats omit paths, raw values and file contents. With either format,
+share previews and report errors go to stderr to keep stdout machine-readable.
+
+Run once per directory. The [GitHub Actions example](examples/github-action.yml)
+uses a matrix on a dedicated self-hosted runner with a trusted checkout and
+sanitized profiles staged in advance. The scan step needs no network access
+and leaves SARIF in runner temporary storage. The workflow has no upload step.
+GitHub Actions itself requires a connected runner.
+
 ## Profiles and evidence
 
 Point `--path` at a single profile directory. The seven checks run for
@@ -54,15 +87,20 @@ A root `config.json` can declare `harness` as openclaw, hermes, claude_code,
 codex, paperclip, openrouter or ollama.
 
 The [broken](fixtures/broken_openclaw) and [healthy](fixtures/healthy_hermes)
-profiles illustrate the recognized fields. Use strict JSON. Hermes `config.yaml`
+profiles illustrate the recognized fields. In `.json` files, the scanner accepts two
+JSON5 extensions, `//` and `/* ... */` comments and trailing commas in objects
+and arrays. Use double-quoted keys and strings. Duplicate keys, NaN, Infinity,
+unterminated comments or strings and other malformed JSON make the scan partial.
+JSONL records use strict JSON without these extensions.
+
+Hermes `config.yaml`
 supports a bounded stdlib YAML subset: nested mappings (up to 16 levels deep),
 empty sections, block sequences of scalars or mappings, single-level flow lists,
 strict JSON flow objects and scalar values, rejecting duplicate keys and
 malformed collections. Codex `config.toml` supports simple scalar settings,
 unique one-level `[section]` headers and strict JSON values. Unsupported YAML
 (anchors, aliases, tags, block scalars, multi-document files, nested flow
-collections, tabs), TOML array tables, JSON5 and proprietary layouts are outside
-v0.1 and mark the scan partial.
+collections, tabs) and TOML array tables are outside the supported subset.
 The scanner never evaluates config code or resolves environment references.
 
 - Root `openclaw.json` or `hermes.json` can supply `gateway.bind`, `gateway.auth`,

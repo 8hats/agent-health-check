@@ -1,0 +1,24 @@
+name: Offline profile checks
+on: workflow_dispatch
+permissions: {}
+
+jobs:
+  scan:
+    # Dedicated runner with Python 3.10+, a reviewed checkout (including bin/)
+    # and sanitized profiles already staged in the job workspace.
+    runs-on: [self-hosted, agent-health-check]
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [openclaw, hermes]
+    steps:
+      - name: Scan sanitized profile locally
+        shell: bash
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          set -eu
+          export PATH="$PWD/bin:$PATH"
+          test -d "sanitized/$PROFILE"
+          agent-health-check --path "sanitized/$PROFILE" --format sarif --fail-on fail \
+            > "$RUNNER_TEMP/$PROFILE.sarif"
